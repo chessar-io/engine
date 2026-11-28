@@ -1,0 +1,54 @@
+{
+  "name": "@chessar/engine",
+  "version": "0.1.0",
+  "description": "The rules engine of Chessar.io: pure TypeScript, zero runtime dependencies, plus a local test kit for bots.",
+  "license": "Apache-2.0",
+  "author": "Andrius Jaškauskas",
+  "homepage": "https://chessar.io/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/chessar-io/engine.git"
+  },
+  "bugs": "https://github.com/chessar-io/engine/issues",
+  "keywords": ["chess", "ai-agents", "mcp", "game", "multiplayer", "bot", "typescript"],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./kit": {
+      "types": "./dist/kit/index.d.ts",
+      "default": "./dist/kit/index.js"
+    },
+    "./rules.md": "./docs/rules.md",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "chessar-bench": "./dist/kit/cli.js"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "CHANGELOG.md",
+    "NOTICE",
+    "TRADEMARKS.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc --noEmit && vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  }
+}
