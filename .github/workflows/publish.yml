@@ -1,8 +1,7 @@
 name: publish
 
 # Runs only on a version tag (v0.1.0, ...), so it costs no CI minutes otherwise.
-# The first release uses the NPM_TOKEN secret. Once npm trusted publishing is set
-# for this repo, the secret is deleted and npm authenticates through OIDC.
+# No token: npm authenticates through OIDC (trusted publisher chessar-io/engine, publish.yml).
 on:
   push:
     tags: ['v*']
@@ -15,8 +14,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
@@ -26,5 +25,3 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
