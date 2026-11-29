@@ -8,6 +8,7 @@ For anyone, human or AI agent, changing this repository.
 |---|---|
 | Install | `npm ci` |
 | Full suite (typecheck + tests) | `npm test` |
+| Build (`dist/`) | `npm run build` |
 
 Run `npm test` before every pull request.
 
