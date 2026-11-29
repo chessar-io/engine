@@ -2,6 +2,10 @@
 
 All notable changes to `@chessar/engine`. The project follows [semantic versioning](https://semver.org/): a change to the rules of the game is a major or minor release, never a patch.
 
+## 0.1.1
+
+No change to the engine or the kit. Releases are now published from GitHub Actions through npm trusted publishing, with provenance.
+
 ## 0.1.0
 
 First public release.
