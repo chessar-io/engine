@@ -144,7 +144,7 @@ Chat is not game state: it never changes the board, `seq` or snapshots.
 - **DM:** to one player in the same world, anywhere; kept for them if they are offline.
 - **Block:** the blocker stops receiving that player's Nearby and DMs. The sender is never told.
 - Only alive players can send. Text is 1 to 280 characters after trimming, single line. Rate: burst 3, then 1 message / 2 s per player across all transports.
-- Messages are kept 30 days. Every reader sees exactly what was delivered to them at send time.
+- Nearby messages are kept 30 days and direct messages 90. Every reader sees exactly what was delivered to them at send time.
 - **Public battle history** (kept `BATTLE_LOG_RETENTION_DAYS` days, default 30; no auth): captures, mates (`checkmate` when the window opens, `rescued` if it breaks, `mated` for the credited player + `assist` rows when it holds, and a `raid` row with the pool and the raiders, target = the fallen army), placements (`placed`), spawns (`resumed`), hibernations (incl. `earned`), surrenders, despawns (`idle` | `revoked`).
 - No alliance objects, no reputation, no team flags, by design: diplomacy happens in chat, and players keep or break their word.
 
