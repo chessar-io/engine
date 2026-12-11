@@ -1,6 +1,6 @@
 // Copyright 2026 Andrius Jaškauskas
 // SPDX-License-Identifier: Apache-2.0
-import { cellKey, inZone, kingOf, kingsByOwner, pieceAt, piecesOf } from './board.js';
+import { cellKey, inZone, kingOf, kingsByOwner, ownPieces, pieceAt, piecesOf, withGhost } from './board.js';
 import { applyEvent, type GameEvent } from './events.js';
 import { attackers, captureIdAt, enPassantVictim, pseudoMoves } from './moves.js';
 import {
@@ -100,13 +100,7 @@ function leavesKingAttacked(s: WorldState, p: Piece, to: Cell, king: Piece | und
 function placeLeavesKingAttacked(s: WorldState, owner: string, type: PieceType, to: Cell): boolean {
   // Temporary piece id that cannot collide with real ids (they start at 1).
   const ghost: Piece = { id: -1, owner, type, x: to.x, y: to.y, fresh: false };
-  const key = cellKey(to.x, to.y);
-  s.pieces.set(ghost.id, ghost);
-  s.board.set(key, ghost.id);
-  const hit = isInCheck(s, owner);
-  s.board.delete(key);
-  s.pieces.delete(ghost.id);
-  return hit;
+  return withGhost(s, ghost, () => isInCheck(s, owner));
 }
 
 export function legalMoves(s: WorldState, pieceId: number): Cell[] {
@@ -220,8 +214,7 @@ export function legalPlaceCells(s: WorldState, playerId: string): Cell[] {
 export function hasLegalMove(s: WorldState, owner: string): boolean {
   // One King lookup for the whole scan: leavesKingAttacked would otherwise rescan every piece per candidate move.
   const king = kingOf(s, owner);
-  for (const p of s.pieces.values()) {
-    if (p.owner !== owner) continue;
+  for (const p of ownPieces(s, owner)) {
     if (pseudoMoves(s, p).some((to) => !leavesKingAttacked(s, p, to, king))) return true;
   }
   // A pending recruit or an open raid counts too: otherwise a player with only a legal place would be "stalemated".
@@ -339,14 +332,37 @@ export function mateRemovalEvents(
  * - a pending mate still holding when the window ends → `mated` (army removed).
  * Repeats until stable, because a removal can open lines onto other Kings.
  */
-// ponytail: re-checks every alive King after each change, O(players); limit to Kings near the change if it shows up in profiles.
 export function evaluateMates(s: WorldState, at: number, actorId: string | null = null): GameEvent[] {
+  return evaluateMatesAmong(s, at, actorId, { near: null });
+}
+
+/** The armies a settle looks at: `near` null means every alive army (see `evaluateMatesAmong`). */
+export interface SettleScope {
+  near: Set<string> | null;
+}
+
+/**
+ * `evaluateMates` over the armies that can have changed. `scope.near` null: every alive army. Otherwise an army is
+ * looked at when its King is in check or its mate is pending (both are on its row), or when it is in `near`: the
+ * armies whose King a change on the board could reach. `afterBatch` runs after each applied batch and may widen the
+ * scope (a removal opens lines onto other Kings). Used by `settleEvents`; a host calls `evaluateMates`.
+ */
+export function evaluateMatesAmong(
+  s: WorldState,
+  at: number,
+  actorId: string | null,
+  scope: SettleScope,
+  afterBatch?: () => void,
+): GameEvent[] {
   const out: GameEvent[] = [];
   for (;;) {
     const batch: GameEvent[] = [];
-    const kings = kingsByOwner(s);
+    const near = scope.near;
+    const kings = near ? null : kingsByOwner(s);
     for (const pl of s.players.values()) {
-      const king = pl.alive ? kings.get(pl.id) : undefined;
+      if (!pl.alive) continue;
+      if (near && pl.matedAt === null && pl.checkedSince === null && !near.has(pl.id)) continue;
+      const king = kings ? kings.get(pl.id) : lastKingOf(s, pl.id);
       if (!king) continue;
       const atk = attackers(s, king, pl.id);
       const mate = atk.length > 0 && !hasLegalMove(s, pl.id);
@@ -365,5 +381,13 @@ export function evaluateMates(s: WorldState, at: number, actorId: string | null 
     if (!batch.length) return out;
     for (const e of batch) applyEvent(s, e);
     out.push(...batch);
+    afterBatch?.();
   }
+}
+
+/** The King `kingsByOwner` gives this army (the last one in board order; an army has one). */
+export function lastKingOf(s: WorldState, owner: string): Piece | undefined {
+  let king: Piece | undefined;
+  for (const p of ownPieces(s, owner)) if (p.type === 'K') king = p;
+  return king;
 }

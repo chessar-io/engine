@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   attackers,
-  cellKey,
   hasLegalMove,
   isInCheck,
   kingOf,
@@ -13,6 +12,7 @@ import {
   type Piece,
   type PieceType,
   type WorldState,
+  withGhost,
 } from '../index.js';
 import {
   ANY,
@@ -338,9 +338,7 @@ function scorePlace(
   const kings = nearbyEnemyKings(s, me, myK);
   const target = nearestKing(myK, kings);
   const ghost: Piece = { id: -2, owner: me, type, x: to.x, y: to.y, fresh: false };
-  s.pieces.set(ghost.id, ghost);
-  s.board.set(cellKey(to.x, to.y), ghost.id);
-  try {
+  return withGhost(s, ghost, () => {
     for (const k of kings) {
       if (isInCheck(s, k.owner) && !hasLegalMove(s, k.owner)) return 1e6;
     }
@@ -357,10 +355,7 @@ function scorePlace(
     for (const k of kings) enemyPressure = Math.max(enemyPressure, pressure(s, k.owner, myK));
     sc -= enemyPressure * style.enemyPressure;
     return sc;
-  } finally {
-    s.board.delete(cellKey(to.x, to.y));
-    s.pieces.delete(ghost.id);
-  }
+  });
 }
 
 /**

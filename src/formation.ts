@@ -1,6 +1,6 @@
 // Copyright 2026 Andrius Jaškauskas
 // SPDX-License-Identifier: Apache-2.0
-import { addPiece, materialScores, pieceAt, removePiece } from "./board.js";
+import { materialScores, pieceAt, withGhosts } from "./board.js";
 import { attackers, pseudoMoves } from "./moves.js";
 import {
   FOOTPRINT_H,
@@ -94,21 +94,16 @@ const SPAWN_OWNER = "\0spawn";
 export function safeFirstMove(s: WorldState, cells: LayoutCell[]): boolean {
   if (!cells.length) return true;
   const margin = s.config.maxRange + 2;
-  const added: Piece[] = [];
   let nextId = -1;
-  for (const c of cells) {
-    const p: Piece = {
-      id: nextId--,
-      owner: SPAWN_OWNER,
-      type: c.type,
-      x: c.x,
-      y: c.y,
-      fresh: c.type === "P",
-    };
-    addPiece(s, p);
-    added.push(p);
-  }
-  try {
+  const added: Piece[] = cells.map((c) => ({
+    id: nextId--,
+    owner: SPAWN_OWNER,
+    type: c.type,
+    x: c.x,
+    y: c.y,
+    fresh: c.type === "P",
+  }));
+  return withGhosts(s, added, () => {
     const newIds = new Set(added.map((p) => p.id));
 
     for (const p of added) {
@@ -129,9 +124,7 @@ export function safeFirstMove(s: WorldState, cells: LayoutCell[]): boolean {
     const nk = added.find((p) => p.type === "K");
     if (nk && attackers(s, nk, SPAWN_OWNER).length > 0) return false;
     return true;
-  } finally {
-    for (const p of added) removePiece(s, p.id);
-  }
+  });
 }
 
 function cellsInZone(cells: Cell[], radius: number): boolean {
@@ -289,7 +282,6 @@ export function findSpawn(
         const cells = cellsAt(x, y);
         if (!cellsInZone(cells, radius)) continue;
         if (!clearForCells(s, cells)) continue;
-        if (!safeFirstMove(s, cells)) continue;
         const peer = kings.length
           ? Math.abs(
               nearestArmyMaterial(kings, scores, { x, y }, myMaterial) -
@@ -308,6 +300,8 @@ export function findSpawn(
             dist === best.dist &&
             (x < best.x || (x === best.x && y < best.y)))
         ) {
+          // The costly test last, and only for a cell that would win: a cell that cannot win need not be safe.
+          if (!safeFirstMove(s, cells)) continue;
           best = { x, y, peer, score, dist };
         }
       }

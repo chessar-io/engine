@@ -1,6 +1,6 @@
 {
   "name": "@chessar/engine",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "The rules engine of Chessar.io: pure TypeScript, zero runtime dependencies, plus a local test kit for bots.",
   "license": "Apache-2.0",
   "author": "Andrius Jaškauskas",
