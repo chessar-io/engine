@@ -1,6 +1,7 @@
 // Copyright 2026 Andrius Jaškauskas
 // SPDX-License-Identifier: Apache-2.0
-import { materialScores, pieceAt, withGhosts } from "./board.js";
+import { kingOf, materialOf, pieceAt, withGhosts } from "./board.js";
+import { KingGrid, type AliveKing } from "./king-grid.js";
 import { attackers, pseudoMoves } from "./moves.js";
 import {
   FOOTPRINT_H,
@@ -20,14 +21,16 @@ export const WARLORD_STACK = [".PP.", "PRBP", "NQKN", "PBRP", ".PP."];
 
 export type LayoutCell = { type: PieceType; x: number; y: number };
 
-export function warlordStack(cx: number, cy: number): LayoutCell[] {
-  return WARLORD_STACK.flatMap((row, r) =>
+/** The stack's cells as offsets from the King's cell, read from the rows once. */
+const STACK_OFFSETS: { type: PieceType; dx: number; dy: number }[] =
+  WARLORD_STACK.flatMap((row, r) =>
     [...row].flatMap((ch, c) =>
-      ch === "."
-        ? []
-        : [{ type: ch as PieceType, x: cx + c - 2, y: cy + 2 - r }],
+      ch === "." ? [] : [{ type: ch as PieceType, dx: c - 2, dy: 2 - r }],
     ),
   );
+
+export function warlordStack(cx: number, cy: number): LayoutCell[] {
+  return STACK_OFFSETS.map((o) => ({ type: o.type, x: cx + o.dx, y: cy + o.dy }));
 }
 
 /** Fresh Warlord Stack material — derived from `warlordStack`, not a magic 39. */
@@ -164,46 +167,72 @@ function piecesNear(s: WorldState, cells: Cell[], margin: number): Piece[] {
   return out;
 }
 
-/** Slot "belongs" to a King that still sits near its lattice centre (half-pitch). */
-function slotOccupied(
-  kings: Cell[],
-  cx: number,
-  cy: number,
-  stepX: number,
-  stepY: number,
-): boolean {
-  const reach = Math.floor(Math.min(stepX, stepY) / 2);
-  return kings.some((k) => chebyshev(k, { x: cx, y: cy }) <= reach);
-}
 
-function neighborOccupancy(
-  kings: Cell[],
-  i: number,
-  j: number,
-  stepX: number,
-  stepY: number,
-): number {
-  let n = 0;
-  for (let di = -1; di <= 1; di++) {
-    for (let dj = -1; dj <= 1; dj++) {
-      if (di === 0 && dj === 0) continue;
-      if (slotOccupied(kings, (i + di) * stepX, (j + dj) * stepY, stepX, stepY))
-        n++;
-    }
-  }
-  return n;
-}
-
-type AliveKing = Cell & { owner: string };
-
-/** Alive Kings in one pass over the pieces (kingOf per player would be O(players × pieces)). */
+/** The King of every alive army, through the index of pieces per army: a pass over the players, not the pieces. */
 function aliveKings(s: WorldState): AliveKing[] {
   const out: AliveKing[] = [];
-  for (const p of s.pieces.values()) {
-    if (p.type === "K" && s.players.get(p.owner)?.alive)
-      out.push({ x: p.x, y: p.y, owner: p.owner });
+  for (const pl of s.players.values()) {
+    if (!pl.alive) continue;
+    const k = kingOf(s, pl.id);
+    if (k) out.push({ x: k.x, y: k.y, owner: pl.id });
   }
   return out;
+}
+
+/** A layout as offsets from its centre, with the box around them: tested at a slot without building its cells. */
+type Shape = {
+  cells: { dx: number; dy: number }[];
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+};
+
+/**
+ * The shape `cellsAt` places, or null when it does not place one shape wherever it is asked (then every slot
+ * asks `cellsAt`, as before). Both layouts of the game, the Warlord Stack and the Return Layout, are one shape.
+ */
+function shapeOf(
+  cellsAt: (cx: number, cy: number) => LayoutCell[],
+  stepX: number,
+  stepY: number,
+): Shape | null {
+  const base = cellsAt(0, 0);
+  const moved = cellsAt(3 * stepX, -2 * stepY);
+  if (!base.length || moved.length !== base.length) return null;
+  const shape: Shape = { cells: [], x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+  for (let n = 0; n < base.length; n++) {
+    const a = base[n]!;
+    const b = moved[n]!;
+    if (a.type !== b.type || b.x - a.x !== 3 * stepX || b.y - a.y !== -2 * stepY) return null;
+    shape.cells.push({ dx: a.x, dy: a.y });
+    shape.x0 = Math.min(shape.x0, a.x);
+    shape.x1 = Math.max(shape.x1, a.x);
+    shape.y0 = Math.min(shape.y0, a.y);
+    shape.y1 = Math.max(shape.y1, a.y);
+  }
+  return shape;
+}
+
+/** `cellsInZone` for the shape at (x, y). */
+function shapeInZone(shape: Shape, x: number, y: number, radius: number): boolean {
+  return x + shape.x0 >= -radius && x + shape.x1 <= radius && y + shape.y0 >= -radius && y + shape.y1 <= radius;
+}
+
+/** `clearForCells` for the shape at (x, y): no cell taken, and no piece closer than the spawn spacing to any cell. */
+function shapeClear(s: WorldState, shape: Shape, x: number, y: number): boolean {
+  for (const c of shape.cells) if (pieceAt(s, x + c.dx, y + c.dy)) return false;
+  const gap = s.config.spawnSpacing;
+  const m = gap - 1;
+  for (let px = x + shape.x0 - m; px <= x + shape.x1 + m; px++) {
+    for (let py = y + shape.y0 - m; py <= y + shape.y1 + m; py++) {
+      if (!pieceAt(s, px, py)) continue;
+      for (const c of shape.cells) {
+        if (Math.max(Math.abs(px - x - c.dx), Math.abs(py - y - c.dy)) < gap) return false;
+      }
+    }
+  }
+  return true;
 }
 
 function centroid(kings: Cell[]): Cell {
@@ -218,36 +247,14 @@ function centroid(kings: Cell[]): Cell {
 }
 
 /**
- * Material of the nearest alive army to a slot (Chebyshev King→slot).
- * Distance ties → smaller |material − myMaterial| (slot ranking then uses occupancy/centre).
- */
-function nearestArmyMaterial(
-  kings: AliveKing[],
-  scores: Map<string, number>,
-  slot: Cell,
-  myMaterial: number,
-): number {
-  let bestDist = Infinity;
-  let bestMat = 0;
-  let bestPeer = Infinity;
-  for (const k of kings) {
-    const d = chebyshev(k, slot);
-    const mat = scores.get(k.owner) ?? 0;
-    const peer = Math.abs(mat - myMaterial);
-    if (d < bestDist || (d === bestDist && peer < bestPeer)) {
-      bestDist = d;
-      bestMat = mat;
-      bestPeer = peer;
-    }
-  }
-  return bestMat;
-}
-
-/**
  * Picks an army center on the spawn lattice. Prefer a neighbour of similar army
  * material, then most occupied neighbours, then nearest to the alive-King centroid.
  * Grows the zone by one lattice step when full.
  * Used for spawn, respawn and hibernate return (`cellsAt` = Return Layout when returning).
+ *
+ * `cellsAt` is asked for the layout at a centre. When it places one shape wherever it is asked (both layouts of the
+ * game do), a slot is tested on the board alone and its cells are built only for a slot that would win; any other
+ * `cellsAt` is asked for every slot. The pick is the same either way.
  */
 export function findSpawn(
   s: WorldState,
@@ -261,7 +268,17 @@ export function findSpawn(
 
   const kings = aliveKings(s);
   const centre = centroid(kings);
-  const scores = materialScores(s);
+  const grid = new KingGrid(kings, grow);
+  // A slot "belongs" to a King that still sits near its lattice centre (half a pitch).
+  const reach = Math.floor(Math.min(stepX, stepY) / 2);
+  // An army's material is counted when a free slot asks for it, once.
+  const materials = new Map<string, number>();
+  const material = (owner: string) => {
+    let m = materials.get(owner);
+    if (m === undefined) materials.set(owner, (m = materialOf(s, owner)));
+    return m;
+  };
+  const shape = shapeOf(cellsAt, stepX, stepY);
   for (let radius = s.radius; ; radius += grow) {
     let best: {
       x: number;
@@ -279,16 +296,26 @@ export function findSpawn(
       for (let j = -jMax; j <= jMax; j++) {
         const x = i * stepX;
         const y = j * stepY;
-        const cells = cellsAt(x, y);
-        if (!cellsInZone(cells, radius)) continue;
-        if (!clearForCells(s, cells)) continue;
+        // Most slots are taken: a taken one is turned down on the board alone, its cells never built.
+        let cells: LayoutCell[] | null = null;
+        if (shape) {
+          if (!shapeInZone(shape, x, y, radius)) continue;
+          if (!shapeClear(s, shape, x, y)) continue;
+        } else {
+          cells = cellsAt(x, y);
+          if (!cellsInZone(cells, radius)) continue;
+          if (!clearForCells(s, cells)) continue;
+        }
         const peer = kings.length
-          ? Math.abs(
-              nearestArmyMaterial(kings, scores, { x, y }, myMaterial) -
-                myMaterial,
-            )
+          ? grid.nearestPeer(material, { x, y }, myMaterial)
           : 0;
-        const score = neighborOccupancy(kings, i, j, stepX, stepY);
+        // How many of the eight neighbour slots hold an army.
+        let score = 0;
+        for (let di = -1; di <= 1; di++) {
+          for (let dj = -1; dj <= 1; dj++) {
+            if ((di || dj) && grid.near((i + di) * stepX, (j + dj) * stepY, reach)) score++;
+          }
+        }
         const dist = Math.max(Math.abs(x - centre.x), Math.abs(y - centre.y));
         if (
           !best ||
@@ -301,7 +328,7 @@ export function findSpawn(
             (x < best.x || (x === best.x && y < best.y)))
         ) {
           // The costly test last, and only for a cell that would win: a cell that cannot win need not be safe.
-          if (!safeFirstMove(s, cells)) continue;
+          if (!safeFirstMove(s, cells ?? cellsAt(x, y))) continue;
           best = { x, y, peer, score, dist };
         }
       }

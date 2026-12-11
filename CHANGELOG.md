@@ -2,6 +2,16 @@
 
 All notable changes to `@chessar/engine`. The project follows [semantic versioning](https://semver.org/): a change to the rules of the game is a major or minor release, never a patch.
 
+## 0.1.4
+
+No change to the rules: the same spawn picks and the same games, event for event. A spawn no longer builds the layout of every slot of the zone to find the free ones.
+
+- `findSpawn` tests a slot on the board alone and builds the cells of a layout only for a slot that would win. This holds when `cellsAt` places one shape wherever it is asked, as the Warlord Stack and the Return Layout do; any other `cellsAt` is asked for every slot, as before.
+- The Kings are read through the index of pieces per army and kept on a grid, so the two questions a free slot asks (is a neighbour slot taken, how close in material is the nearest army) look at the Kings around it, not at all of them. An army's material is counted only when a free slot asks for it.
+- `warlordStack` reads its rows once, not on every call.
+
+Measured in a world of 2,000 fresh armies: `findSpawn` went from about 9 ms to about 3 ms, and a host's join from 20 ms to 5 ms. Checked against 0.1.3 with a seeded history of 3,000 joins, falls and walking Kings (2,220 picks, all equal) and 37 recorded games (all equal).
+
 ## 0.1.3
 
 No change to the rules: the same games, event for event. The engine no longer reads the whole board to answer a question about one army, so its cost follows the size of a change and not the size of the world.
