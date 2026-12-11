@@ -1,6 +1,6 @@
 // Copyright 2026 Andrius Jaškauskas
 // SPDX-License-Identifier: Apache-2.0
-import { addPiece, cellKey, materialScores, piecesOf, recruitsOnCapture, removePiece } from './board.js';
+import { addPiece, cellKey, markChanged, materialOf, piecesOf, recruitsOnCapture, removePiece } from './board.js';
 import type { Cell, Piece, PieceType, Player, Raid, WorldState } from './types.js';
 
 export type GameEvent =
@@ -121,11 +121,10 @@ function touch(pl: Player, at: number): void {
   pl.quietSince = at;
 }
 
-/** Parity only for non-King captures; materialScores is O(pieces). */
+/** Parity only for non-King captures: the material of the two armies, nobody else's. */
 export function captureRecruits(s: WorldState, moverId: string, victim: Piece): boolean {
   if (victim.type === 'K') return false;
-  const scores = materialScores(s);
-  return recruitsOnCapture(scores.get(moverId) ?? 0, scores.get(victim.owner) ?? 0);
+  return recruitsOnCapture(materialOf(s, moverId), materialOf(s, victim.owner));
 }
 
 /** The only way world state changes — the server and every client run exactly this. */
@@ -151,14 +150,17 @@ export function applyEvent(s: WorldState, e: GameEvent): void {
         mover.captures++;
         if (recruit) mover.pendingPlace = { kind: 'recruit', type: victim.type };
       }
-      s.board.delete(cellKey(p.x, p.y));
+      const from = cellKey(p.x, p.y);
+      s.board.delete(from);
       // A pawn's 2-cell first step leaves an en passant right on the cell it skipped.
       const double = p.type === 'P' && Math.max(Math.abs(e.to.x - p.x), Math.abs(e.to.y - p.y)) === 2;
       mover.enPassant = double ? { pieceId: p.id, cell: { x: (p.x + e.to.x) / 2, y: (p.y + e.to.y) / 2 } } : null;
       p.x = e.to.x;
       p.y = e.to.y;
       p.fresh = false;
-      s.board.set(cellKey(p.x, p.y), p.id);
+      const to = cellKey(p.x, p.y);
+      s.board.set(to, p.id);
+      markChanged(s, from, to);
       mover.readyAt = e.at + s.config.cooldownMs;
       mover.movesThisLife++;
       mover.quietSince = e.at;

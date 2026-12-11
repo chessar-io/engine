@@ -109,6 +109,21 @@ export interface WorldConfig {
   chatRange: number;
 }
 
+/**
+ * What the engine remembers about `pieces` so that a question about one army does not read the whole board.
+ * `addPiece`, `removePiece` and `applyEvent` keep it; it is rebuilt when `pieces` was replaced or changed by hand.
+ */
+export interface BoardIndex {
+  /** The `pieces` map this index describes. */
+  of: Map<number, Piece>;
+  /** How many pieces it counts. A different `pieces.size` means the map was changed by hand: the index is rebuilt. */
+  size: number;
+  /** Pieces per owner, each owner's in the order they stand in `pieces`. */
+  owners: Map<string, Map<number, Piece>>;
+  /** Cells whose content changed since checks were last settled (`settleEvents`); null: unknown, look at every King. */
+  changed: Set<number> | null;
+}
+
 export interface WorldState {
   config: WorldConfig;
   radius: number;
@@ -118,6 +133,8 @@ export interface WorldState {
   board: Map<number, number>;
   /** Open mate raids, oldest first. */
   raids: Raid[];
+  /** Built on first use. A piece never changes its owner or its id while it is on the board. */
+  index?: BoardIndex;
 }
 
 export interface Snapshot {
